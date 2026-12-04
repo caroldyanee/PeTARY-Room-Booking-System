@@ -1,0 +1,29 @@
+'use strict';
+const base=document.querySelector('meta[name="app-base"]')?.content||'';
+const csrf=document.querySelector('meta[name="csrf-token"]')?.content||'';
+const $=(q,root=document)=>root.querySelector(q);
+const $$=(q,root=document)=>[...root.querySelectorAll(q)];
+function message(text){const box=$('#liveAlert');if(box){box.textContent=text;box.classList.add('show');setTimeout(()=>box.classList.remove('show'),5200);}}
+async function api(data){const body=new URLSearchParams();for(const[k,v] of Object.entries(data))body.append(k,v??'');body.append('csrf',csrf);const res=await fetch(`${base}/api.php`,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','X-CSRF-Token':csrf},body,credentials:'same-origin'});let json;try{json=await res.json()}catch{throw new Error('Server returned an unexpected response. Please check PHP and your login session.')}if(!json.ok)throw new Error(json.message||'Action failed');return json;}
+function formDataObject(form){return Object.fromEntries(new FormData(form).entries())}
+function openDialog(id){const d=$(id);if(d && typeof d.showModal==='function')d.showModal()}
+$$('.close-modal').forEach(b=>b.addEventListener('click',()=>b.closest('dialog')?.close()));
+$$('dialog').forEach(d=>d.addEventListener('click',ev=>{if(ev.target===d)d.close()}));
+$('#navToggle')?.addEventListener('click',()=>$('#sidebar')?.classList.toggle('open'));
+function filterRooms(){const term=($('#roomSearch')?.value||'').toLowerCase();const cap=parseInt($('#capacityFilter')?.value||'0',10);let shown=0;$$('.searchable-room').forEach(card=>{const visible=card.dataset.query.includes(term)&&Number(card.dataset.capacity)>=cap;card.hidden=!visible;if(visible)shown++});const e=$('#noRoomResults');if(e)e.hidden=shown!==0;}
+$('#roomSearch')?.addEventListener('input',filterRooms);$('#capacityFilter')?.addEventListener('change',filterRooms);
+$('#bookingFilter')?.addEventListener('change',e=>{$$('#bookingRows tr').forEach(tr=>tr.hidden=e.target.value!=='all'&&tr.dataset.status!==e.target.value)});
+function fillBooking(data){const form=$('#bookingForm');if(!form)return;form.reset();$('#bookingAction').value=data.booking?'booking_reschedule':'booking_create';$('#bookingId').value=data.booking||'';$('#bookingRoom').value=data.room;$('#roomSelected').textContent=data.name;$('#bookingTitle').textContent=data.booking?'Reschedule booking':'Request a room';$('#bookingDate').value=data.date||'';$('#startTime').value=data.start||'';$('#endTime').value=data.end||'';$('#purpose').value=data.purpose||'';$('#availabilityFeedback').textContent='Choose a date and time to check availability.';$('#availabilityFeedback').className='availability-feedback';openDialog('#bookingDialog');if(data.date&&data.start&&data.end)checkAvailability();}
+$$('.book-room').forEach(b=>b.addEventListener('click',()=>fillBooking({room:b.dataset.room,name:b.dataset.name})));
+$$('.reschedule').forEach(b=>b.addEventListener('click',()=>fillBooking({...b.dataset,booking:b.dataset.booking})));
+let availabilityTimer;
+async function checkAvailability(){const room=$('#bookingRoom')?.value,day=$('#bookingDate')?.value,start=$('#startTime')?.value,end=$('#endTime')?.value,box=$('#availabilityFeedback');if(!room||!day||!start||!end||!box)return;box.textContent='Checking room availability...';box.className='availability-feedback';try{const q=new URLSearchParams({action:'availability',room_id:room,date:day,start,end});const res=await fetch(`${base}/api.php?${q}`,{credentials:'same-origin'});const result=await res.json();if(!result.ok)throw new Error(result.message);box.textContent=result.available?'✓ This time slot is available.':'✕ Time slot is occupied or blocked.';box.className='availability-feedback '+(result.available?'good':'bad')}catch(err){box.textContent=err.message;box.className='availability-feedback bad'}}
+$$('#bookingDate,#startTime,#endTime').forEach(input=>input.addEventListener('change',()=>{clearTimeout(availabilityTimer);availabilityTimer=setTimeout(checkAvailability,180)}));
+$('#bookingForm')?.addEventListener('submit',async e=>{e.preventDefault();const b=$('#bookingForm button[type="submit"]');b.disabled=true;try{const data=await api(formDataObject(e.target));message(data.message);$('#bookingDialog').close();setTimeout(()=>location.assign(`${base}/index.php?page=bookings`),500)}catch(err){message(err.message)}finally{b.disabled=false}});
+$$('.ajax-action').forEach(button=>button.addEventListener('click',async()=>{if(button.dataset.confirm&&!confirm(button.dataset.confirm))return;button.disabled=true;try{const obj={action:button.dataset.action};for(const[k,v]of Object.entries(button.dataset))if(!['action','confirm','reload'].includes(k))obj[k]=v;const data=await api(obj);message(data.message);setTimeout(()=>location.reload(),400)}catch(err){message(err.message);button.disabled=false}}));
+function populateForm(dialog,record){const form=$(dialog+' form');if(!form)return;form.reset();for(const[k,v]of Object.entries(record||{})){const input=form.elements.namedItem(k);if(input)input.value=v??''}openDialog(dialog)}
+$('#addRoom')?.addEventListener('click',()=>populateForm('#roomDialog',{}));
+$$('.room-edit').forEach(b=>b.addEventListener('click',()=>populateForm('#roomDialog',JSON.parse(b.dataset.item))));
+$('#addBlock')?.addEventListener('click',()=>populateForm('#blockDialog',{}));
+$$('.block-edit').forEach(b=>b.addEventListener('click',()=>populateForm('#blockDialog',JSON.parse(b.dataset.item))));
+$$('.ajax-form').forEach(form=>form.addEventListener('submit',async e=>{e.preventDefault();const btn=$('button[type="submit"],button:not([type])',form);if(btn)btn.disabled=true;try{const data=await api(formDataObject(form));message(data.message);form.closest('dialog')?.close();setTimeout(()=>location.reload(),450)}catch(err){message(err.message);if(btn)btn.disabled=false}}));
